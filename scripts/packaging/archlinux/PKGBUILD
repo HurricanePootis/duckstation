@@ -11,7 +11,7 @@ url="https://github.com/stenzek/duckstation"
 license=('CC-BY-NC-ND-4.0')
 groups=()
 depends=('glibc' 'gcc-libs' 'hicolor-icon-theme' 'qt6-base' 'libjpeg-turbo' 'zlib' 'zstd' 'freetype2' 'libwebp' 'libpng' 'systemd-libs' 'libzip' 'libbacktrace' 'curl')
-makedepends=('git' 'cmake' 'lld' 'llvm' 'extra-cmake-modules' 'qt6-tools' 'patchelf' 'ninja' 'jack' 'pipewire' 'libpulse' 'sndio' 'libdecor' 'wayland' 'python' 'vulkan-headers' 'libunwind' 'clang' 'ffmpeg')
+makedepends=('git' 'cmake' 'lld' 'llvm' 'extra-cmake-modules' 'qt6-tools' 'ninja' 'jack' 'pipewire' 'libpulse' 'sndio' 'libdecor' 'wayland' 'python' 'vulkan-headers' 'libunwind' 'clang' 'ffmpeg')
 source=("$url/archive/refs/tags/v${_pkgver}.tar.gz")
 sha256sums=('8d816b5b65ab715ca3e2cf7d9c179a60550abc5ae90be7c3478596ae3a7a2908')
 options=(!lto !debug)
@@ -37,50 +37,19 @@ build() {
 	-DCMAKE_C_FLAGS="$CFLAGS -flto=thin" \
 	-DCMAKE_CXX_FLAGS="$CXXFLAGS -flto=thin" \
 	-DCMAKE_BUILD_TYPE=Release \
-	-Dcpuinfo_DIR="$srcdir/build-deps/share/cpuinfo" \
-	-DDiscordRPC_DIR="$srcdir/build-deps/lib/cmake/DiscordRPC" \
-	-Dplutosvg_DIR="$srcdir/build-deps/lib/cmake/plutosvg" \
-	-DShaderc_DIR="$srcdir/build-deps/lib/cmake/Shaderc" \
-	-Dspirv_cross_c_shared_DIR="$srcdir/build-deps/share/spirv_cross_c_shared/cmake" \
-	-DSoundTouch_DIR="$srcdir/build-deps/lib/cmake/SoundTouch" \
-	-DSDL3_DIR="$srcdir/build-deps/lib/cmake/SDL3"
+	-DCMAKE_PREFIX_PATH="$srcdir/build-deps" \
+	-DALLOW_INSTALL=ON \
+	-DINSTALL_SELF_CONTAINED=ON \
+	-DCMAKE_INSTALL_PREFIX="/opt/$pkgname"
 
 	cmake --build build
 }
 
 package() {
 	cd "$srcdir"
-	install -Dm755 build/bin/${pkgname}-qt "$pkgdir/opt/$pkgname/$pkgname-qt"
-	cp -r -a build/bin/resources build/bin/translations "$pkgdir/opt/$pkgname"
-
+	DESTDIR="$pkgdir" cmake --install build
 	install -dm755 "$pkgdir/usr/share/icons/hicolor/512x512/apps"
-
 	ln -s /opt/$pkgname/resoucres/org.duckstation.DuckStation.png \
 		"$pkgdir/usr/share/icons/hicolor/512x512/apps/org.duckstation.DuckStation.png"
-
 	install -Dm644 build/bin/resources/org.duckstation.DuckStation.desktop -t "$pkgdir/usr/share/applications"
-
-	# Install libraries (plutosvg, soundtouch, SDL3, cpuinfo)
-	find build-deps/lib/ -type f -name '*.so*' -exec install -Dm755 {} -t "$pkgdir/opt/$pkgname/lib" \;
-	# Make duckstation-qt point to the installed libraries in /opt/duckstation/lib, not the once sitting in the build folder
-	pushd "build-deps/lib"
-	_sdl3=$(find . ! -type l | grep libSDL3.so | sed 's/.\/libSDL3.so.//g')
-	_pluto=$(find . ! -type l | grep libplutosvg.so | sed 's/.\/libplutosvg.so.//g')
-	_soundtouch=$(find . ! -type l | grep libsoundtouch.so | sed 's/.\/libsoundtouch.so.//g')
-	_cross=$(find . ! -type l | grep libspirv-cross-c-shared.so | sed 's/.\/libspirv-cross-c-shared.so.//g')
-	popd
-
-	patchelf --replace-needed libsoundtouch.so.2 /opt/$pkgname/lib/libsoundtouch.so.${_soundtouch} "$pkgdir/opt/$pkgname/${pkgname}-qt"
-	patchelf --replace-needed libplutosvg.so.0 /opt/$pkgname/lib/libplutosvg.so.${_pluto} "$pkgdir/opt/$pkgname/$pkgname-qt"
-	patchelf --replace-needed libcpuinfo.so /opt/$pkgname/lib/libcpuinfo.so "$pkgdir/opt/$pkgname/$pkgname-qt"
-	patchelf --replace-needed libSDL3.so.0 /opt/$pkgname/lib/libSDL3.so.${_sdl3} "$pkgdir/opt/$pkgname/$pkgname-qt"
-	#Remove insecure runpath
-	patchelf --remove-rpath "$pkgdir/opt/$pkgname/$pkgname-qt"
-
-	#soft link to /usr/bin
-	install -dm755 "$pkgdir/usr/bin"
-	ln -s /opt/$pkgname/$pkgname-qt "$pkgdir/usr/bin/$pkgname-qt"
-
-
-
 }
