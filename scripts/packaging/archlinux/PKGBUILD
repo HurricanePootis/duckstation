@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: 2025 HurricanePootis <hurricanepootis@protonmail.com>
+# SPDX-Licnese-Identifier: 0BSD
+# Maintainer: HurricanePooits <hurricanepootis@protonmail.com>
+pkgname=duckstation
+pkgver=0.1_9384
+_pkgver=${pkgver//_/-}
+pkgrel=1
+pkgdesc="Fast PlayStation 1 emulator for x86-64/AArch32/AArch64/RV64"
+arch=('x86_64')
+url="https://github.com/stenzek/duckstation"
+license=('CC-BY-NC-ND-4.0')
+groups=()
+depends=('glibc' 'gcc-libs' 'hicolor-icon-theme' 'qt6-base' 'libjpeg-turbo' 'zlib' 'zstd' 'freetype2' 'libwebp' 'libpng' 'systemd-libs' 'libzip' 'libbacktrace' 'curl')
+makedepends=('git' 'cmake' 'lld' 'llvm' 'extra-cmake-modules' 'qt6-tools' 'patchelf' 'ninja' 'jack' 'pipewire' 'libpulse' 'sndio' 'libdecor' 'wayland' 'python' 'vulkan-headers' 'libunwind' 'clang' 'ffmpeg')
+source=("$url/archive/refs/tags/v${_pkgver}.tar.gz")
+sha256sums=('8d816b5b65ab715ca3e2cf7d9c179a60550abc5ae90be7c3478596ae3a7a2908')
+options=(!lto !debug)
+
+prepare() {
+	cd "$srcdir/$pkgname-${_pkgver}"
+}
+
+build() {
+	cd "$srcdir"
+	# Build deps
+	mkdir -p "$srcdir/build-deps"
+	"$srcdir/$pkgname-${_pkgver}/scripts/deps/build-dependencies-linux.sh" -system-freetype -system-harfbuzz -system-libjpeg -system-libpng -system-libwebp -system-libzip -system-zlib -system-zstd -system-qt build-deps
+
+	DEBUGINFOD_URLS="" \
+	cmake -B build -S ${pkgname}-${_pkgver} \
+	-GNinja \
+	-DCMAKE_C_COMPILER=clang \
+	-DCMAKE_CXX_COMPILER=clang++ \
+	-DCMAKE_EXE_LINKER_FLAGS_INIT="-fuse-ld=lld" \
+	-DCMAKE_MODULE_LINKER_FLAG_INIT="-fuse-ld=lld" \
+	-DCMAKE_SHARED_LINKER_FLAG_INIT="-fuse-ld=lld" \
+	-DCMAKE_C_FLAGS="$CFLAGS -flto=thin" \
+	-DCMAKE_CXX_FLAGS="$CXXFLAGS -flto=thin" \
+	-DCMAKE_BUILD_TYPE=Release \
+	-Dcpuinfo_DIR="$srcdir/build-deps/share/cpuinfo" \
+	-DDiscordRPC_DIR="$srcdir/build-deps/lib/cmake/DiscordRPC" \
+	-Dplutosvg_DIR="$srcdir/build-deps/lib/cmake/plutosvg" \
+	-DShaderc_DIR="$srcdir/build-deps/lib/cmake/Shaderc" \
+	-Dspirv_cross_c_shared_DIR="$srcdir/build-deps/share/spirv_cross_c_shared/cmake" \
+	-DSoundTouch_DIR="$srcdir/build-deps/lib/cmake/SoundTouch" \
+	-DSDL3_DIR="$srcdir/build-deps/lib/cmake/SDL3"
+
+	cmake --build build
+}
+
+package() {
+	cd "$srcdir"
+	install -Dm755 build/bin/${pkgname}-qt "$pkgdir/opt/$pkgname/$pkgname-qt"
+	cp -r -a build/bin/resources build/bin/translations "$pkgdir/opt/$pkgname"
+
+	install -dm755 "$pkgdir/usr/share/icons/hicolor/512x512/apps"
+
+	ln -s /opt/$pkgname/resoucres/org.duckstation.DuckStation.png \
+		"$pkgdir/usr/share/icons/hicolor/512x512/apps/org.duckstation.DuckStation.png"
+
+	install -Dm644 build/bin/resources/org.duckstation.DuckStation.desktop -t "$pkgdir/usr/share/applications"
+
+	# Install libraries (plutosvg, soundtouch, SDL3, cpuinfo)
+	find build-deps/lib/ -type f -name '*.so*' -exec install -Dm755 {} -t "$pkgdir/opt/$pkgname/lib" \;
+	# Make duckstation-qt point to the installed libraries in /opt/duckstation/lib, not the once sitting in the build folder
+	pushd "build-deps/lib"
+	_sdl3=$(find . ! -type l | grep libSDL3.so | sed 's/.\/libSDL3.so.//g')
+	_pluto=$(find . ! -type l | grep libplutosvg.so | sed 's/.\/libplutosvg.so.//g')
+	_soundtouch=$(find . ! -type l | grep libsoundtouch.so | sed 's/.\/libsoundtouch.so.//g')
+	_cross=$(find . ! -type l | grep libspirv-cross-c-shared.so | sed 's/.\/libspirv-cross-c-shared.so.//g')
+	popd
+
+	patchelf --replace-needed libsoundtouch.so.2 /opt/$pkgname/lib/libsoundtouch.so.${_soundtouch} "$pkgdir/opt/$pkgname/${pkgname}-qt"
+	patchelf --replace-needed libplutosvg.so.0 /opt/$pkgname/lib/libplutosvg.so.${_pluto} "$pkgdir/opt/$pkgname/$pkgname-qt"
+	patchelf --replace-needed libcpuinfo.so /opt/$pkgname/lib/libcpuinfo.so "$pkgdir/opt/$pkgname/$pkgname-qt"
+	patchelf --replace-needed libSDL3.so.0 /opt/$pkgname/lib/libSDL3.so.${_sdl3} "$pkgdir/opt/$pkgname/$pkgname-qt"
+	#Remove insecure runpath
+	patchelf --remove-rpath "$pkgdir/opt/$pkgname/$pkgname-qt"
+
+	#soft link to /usr/bin
+	install -dm755 "$pkgdir/usr/bin"
+	ln -s /opt/$pkgname/$pkgname-qt "$pkgdir/usr/bin/$pkgname-qt"
+
+
+
+}
