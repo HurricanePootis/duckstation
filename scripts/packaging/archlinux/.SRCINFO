@@ -35,7 +35,6 @@ pkgbase = duckstation
 	depends = libpng
 	depends = systemd-libs
 	depends = libzip
-	depends = libbacktrace
 	depends = curl
 	options = !lto
 	options = !debug
